@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Image Reference Chips",
-    "description": "Pasted pictures stay in the text as inline reference chips and are sent as 【图片N】 markers; deleting a chip withdraws its picture, and hovering a chip shows a large preview. The shipped picture strip is toggled under Settings → Image references."
+    "description": "Pasted or dropped pictures stay in the text as inline reference chips and are sent as 【图片N】 markers; deleting a chip withdraws its picture, and hovering a chip shows a large preview. The shipped picture strip is toggled under Settings → Image references."
   }
 }

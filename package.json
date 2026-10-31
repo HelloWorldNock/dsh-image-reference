@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-image-reference",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "Paste an image into the composer and it stays in the text as an inline reference chip that shows its own thumbnail and names the picture it points at.",

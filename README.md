@@ -13,6 +13,7 @@ DSH 官方把粘贴的图片放进草稿附件，发送时按 `{type:"image"}` �
 ## 功能
 
 - **粘贴即内联**：粘贴图片时在光标处插入芯片（文件名来自剪贴板，剪贴板位图显示为「图片N」）。
+- **拖入同样内联**：从文件管理器把图片拖进窗口（拖到输入框或页面任意位置）也会插入芯片，非图片文件不拦。
 - **发送带标记**：`codec` 把芯片序列化为 `【图片N】`；有真实文件名时写 `【图片N：文件名】`。删掉中间某张后，剩余芯片会自动重新编号，始终和实际发出的图片顺序一致。
 - **删芯片即撤图**：在输入框里删掉芯片，对应草稿附件会一起移除，不会误发。
 - **悬停大图**：鼠标停在芯片上约 240ms 弹出尺寸明确的预览（最长边 344px，带 `宽×高`），不占正文空间。
@@ -52,6 +53,7 @@ plugin_manager action=install_bundle target="<本仓库目录的绝对路径>"
 | 环节 | 做法 | 依赖的宿主契约 |
 | --- | --- | --- |
 | 粘贴 | `document` 捕获阶段监听 `paste`，**不** `preventDefault`，让官方 intake 照常收图；下一轮任务再插芯片 | `[data-composer-card]`、`[data-conversation-session]` |
+| 拖入 | 捕获阶段监听 `drop`；官方 intake 是 document 级监听且会 `preventDefault`，所以同样只观察不拦截 | 同上；落点不在输入框内时用最近交互过的输入框 |
 | 插入芯片 | `conversation.input.shell(sessionId).insertReference(ref, span)` | `SessionInputShell.insertReference` |
 | 序列化 | 注册 `inputTriggers` source，`codec.serialize` 返回 `【图片N】` | `sinkSerialized` 逐个 occurrence 调 `serializeReference` |
 | 回渲染 | `uiConversation.userText.register(rule)` + `conversation.user.text.node` 槽 | 文本 token 规则契约 |

@@ -129,7 +129,7 @@ window.__ModuleLoader__.load({
       return index > 0 ? `${FALLBACK_LABEL}${index}` : FALLBACK_LABEL;
     };
 
-    /** Image files carried by one clipboard payload, in paste order. */
+    /** Image files carried by one clipboard or drop payload, in arrival order. */
     const imageFiles = (data) => {
       if (!data) return [];
       const files = [];
@@ -282,6 +282,8 @@ window.__ModuleLoader__.load({
         let railStyle;
         /** Settings-surface subscribers; the switch repaints when it changes. */
         const railWatchers = new Set();
+        /** Composer that most recently held the pointer, for page-wide drops. */
+        let lastCard = null;
         const paintRail = () => {
           if (railStyle !== undefined) railStyle.textContent = hideRail ? STYLES : '';
         };
@@ -766,12 +768,44 @@ window.__ModuleLoader__.load({
         };
 
         /**
-         * Observe image pastes without taking the event away from the shipped
-         * intake: the capture listener runs first, then the composer's own
-         * handler receives the same event and registers the draft attachment.
-         * The chip is inserted a task later so it is placed against the
-         * post-paste draft revision and can bind the attachment it refers to.
+         * Observe image pastes and drops without taking the event away from the
+         * shipped intake: the capture listener runs first, then the composer's
+         * own handler receives the same event and registers the draft
+         * attachment. The chip is inserted a task later so it is placed against
+         * the post-intake draft revision and can bind the attachment it names.
          */
+        const intakeThenChips = (card, files, retry) => {
+          setTimeout(() => {
+            try {
+              const shell = shellAt(card);
+              if (shell === null) return;
+              if (retry && draftImages(shell).length < files.length) {
+                intakeThenChips(card, files, false);
+                return;
+              }
+              insertChips(card, files);
+            } catch {
+              /* the composer or the session went away before the insert */
+            }
+          }, retry ? 0 : 80);
+        };
+
+        /** The composer that owns this intake: nearest ancestor, else the focused one. */
+        const cardFor = (target) => {
+          if (target && typeof target.closest === 'function') {
+            const near = target.closest(`[${CARD_ATTR}]`);
+            if (near !== null) return near;
+          }
+          const active = document.activeElement;
+          if (active && typeof active.closest === 'function') {
+            const focused = active.closest(`[${CARD_ATTR}]`);
+            if (focused !== null) return focused;
+          }
+          if (lastCard !== null && lastCard.isConnected !== false) return lastCard;
+          const cards = document.querySelectorAll(`[${CARD_ATTR}]`);
+          return cards.length === 1 ? cards[0] : null;
+        };
+
         const onPaste = (event) => {
           const target = event.target;
           if (!target || typeof target.closest !== 'function') return;
@@ -780,17 +814,37 @@ window.__ModuleLoader__.load({
           const files = imageFiles(event.clipboardData);
           if (files.length === 0) return;
           ensureObserved(card);
-          setTimeout(() => {
-            try {
-              insertChips(card, files);
-            } catch {
-              /* the composer or the session went away between paste and insert */
-            }
-          }, 0);
+          lastCard = card;
+          intakeThenChips(card, files, true);
+        };
+
+        /**
+         * Dropped pictures go through the same shipped intake (a document-level
+         * listener that already calls preventDefault), so a drop aimed anywhere
+         * still lands on the composer that most recently had focus.
+         */
+        const onDrop = (event) => {
+          const files = imageFiles(event.dataTransfer);
+          if (files.length === 0) return;
+          const card = cardFor(event.target);
+          if (card === null) return;
+          ensureObserved(card);
+          lastCard = card;
+          intakeThenChips(card, files, true);
+        };
+
+        /** Remember the composer the user last worked in, for page-wide drops. */
+        const onPointerDown = (event) => {
+          const target = event.target;
+          if (!target || typeof target.closest !== 'function') return;
+          const card = target.closest(`[${CARD_ATTR}]`);
+          if (card !== null) lastCard = card;
         };
 
         ctx.effect(() => {
           document.addEventListener('paste', onPaste, true);
+          document.addEventListener('drop', onDrop, true);
+          document.addEventListener('pointerdown', onPointerDown, true);
           document.addEventListener('pointerover', onPointerOver, true);
           document.addEventListener('pointerout', onPointerOut, true);
           document.addEventListener('keydown', onKeyDown, true);
@@ -798,11 +852,14 @@ window.__ModuleLoader__.load({
           window.addEventListener('resize', hidePreview);
           return () => {
             document.removeEventListener('paste', onPaste, true);
+            document.removeEventListener('drop', onDrop, true);
+            document.removeEventListener('pointerdown', onPointerDown, true);
             document.removeEventListener('pointerover', onPointerOver, true);
             document.removeEventListener('pointerout', onPointerOut, true);
             document.removeEventListener('keydown', onKeyDown, true);
             window.removeEventListener('scroll', hidePreview, true);
             window.removeEventListener('resize', hidePreview);
+            lastCard = null;
             hidePreview();
             const node = preview;
             preview = undefined;
