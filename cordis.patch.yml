@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-image-reference
+      name: '@local/dsh-image-reference'
+      config: {}
