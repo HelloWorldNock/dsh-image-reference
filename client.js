@@ -346,6 +346,9 @@ window.__ModuleLoader__.load({
           showGroupTitle: false,
           codec: { clipboardText: markerOf, serialize },
           candidates: async () => [],
+          /* Required by InputTriggerSource. Candidates stay empty, so the menu
+             path never reaches this, but the contract still wants a function. */
+          onPick: () => undefined,
         };
 
         ctx.inject(['inputTriggers'], (scope) => {
@@ -439,7 +442,14 @@ window.__ModuleLoader__.load({
           try {
             const conversation = ctx.get('conversation');
             if (!conversation || typeof conversation.resolveDraftAttachments !== 'function') return [];
-            const ids = Array.isArray(shell.attachmentIds) ? shell.attachmentIds : [];
+            /* `snapshot.attachmentIds` is the public face; the shell field is a
+               private mirror that a future host may drop. */
+            const snapshotIds = shell.snapshot?.attachmentIds;
+            const ids = Array.isArray(snapshotIds)
+              ? snapshotIds
+              : Array.isArray(shell.attachmentIds)
+                ? shell.attachmentIds
+                : [];
             if (ids.length === 0) return [];
             const resolved = conversation.resolveDraftAttachments(ids) || [];
             const images = [];
@@ -556,7 +566,11 @@ window.__ModuleLoader__.load({
                a picture into the submission. */
             let dropped = false;
             try {
-              dropped = shell.actions.removeAttachment(id) !== false;
+              /* InputActions.removeAttachment returns void (the boolean lives on
+                 SessionInput), so confirm the removal through the draft snapshot. */
+              shell.actions.removeAttachment(id);
+              const remaining = shell.snapshot?.attachmentIds;
+              dropped = !Array.isArray(remaining) || !remaining.includes(id);
             } catch {
               dropped = true;
             }
