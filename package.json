@@ -1,12 +1,12 @@
 {
   "name": "@local/dsh-image-reference",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "engines": {
     "dsh": ">=0.2.2-rc.1 <0.3.0-0"
   },
-  "description": "Paste an image into the composer and it stays in the text as an inline reference chip that shows its own thumbnail and names the picture it points at.",
+  "description": "Pasted or dropped pictures stay in the composer text as inline reference chips and are sent as 【图片N】 markers, so the model can tell which picture a sentence points at.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

@@ -4,6 +4,9 @@
 
 ![悬停预览](docs/hover-preview.png)
 
+> **English.** A client plugin for DeepSeek Harness. Pictures pasted or dropped into the composer stay in the draft text as inline reference chips and serialize to `【图片N】` markers on send, so the model can tell which picture a sentence points at — the shipped `{type:"image"}` blocks carry no filename. Deleting a chip withdraws its attachment, hovering a chip opens a large preview, and the shipped picture strip can be switched off under *Settings → Image references*. Install with `plugin_manager action=install_bundle target="<absolute path to this repo>"`, then reload the page. MIT licensed.
+
+
 ## 解决的问题
 
 DSH 官方把粘贴的图片放进草稿附件，发送时按 `{type:"image"}` 内容块提交——**这些图片块不带文件名**，模型只能看到 N 个无名的 `image.png` 加一段纯文本，于是「这个文件」「第一张」这类指代无法落地。
