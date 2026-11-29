@@ -50,6 +50,8 @@ window.__ModuleLoader__.load({
     const AID_ATTR = 'data-dsh-image-aid';
     /** Preview URL of the picture a chip refers to (drives the hover preview). */
     const SRC_ATTR = 'data-dsh-image-src';
+    /** Set while the current selection covers this chip (drives the ring). */
+    const SELECTED_ATTR = 'data-dsh-image-selected';
     /** Marker spelling on the transcript chip, so a copy keeps the marker. */
     const MARKER_ATTR = 'data-dsh-image-marker';
     /** Wait this long before opening a hover preview (avoids flicker on transit). */
@@ -61,6 +63,18 @@ window.__ModuleLoader__.load({
       '[class*="_imageItem"]{display:none !important}' +
       '[class*="_item"]:has(> [class*="_imageItem"]){display:none !important}' +
       '[class*="_rail"]:has([class*="_imageItem"]):not(:has([class*="_item"]:not(:has([class*="_imageItem"])))){display:none !important}';
+    /**
+     * Selection ring for a composer chip.
+     *
+     * A chip host is `contenteditable="false"`, so the browser's own selection
+     * paint skips it: selecting across the sentence left the chip looking
+     * untouched. The plugin marks the chips the selection currently covers and
+     * draws the ring itself.
+     */
+    const SELECTED_STYLES =
+      `[${SELECTED_ATTR}]{position:relative}` +
+      `[${SELECTED_ATTR}]::after{content:"";position:absolute;inset:-1px;border-radius:999px;` +
+      'box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,#2f7ff0);pointer-events:none}';
     /** Settings-surface styles for the plugin's own section. */
     const UI_STYLES =
       '.dsh-ir-section{display:flex;flex-direction:column;gap:12px;width:100%;max-width:760px;padding:2px 0}' +
@@ -287,7 +301,7 @@ window.__ModuleLoader__.load({
         /** Composer that most recently held the pointer, for page-wide drops. */
         let lastCard = null;
         const paintRail = () => {
-          if (railStyle !== undefined) railStyle.textContent = hideRail ? STYLES : '';
+          if (railStyle !== undefined) railStyle.textContent = (hideRail ? STYLES : '') + SELECTED_STYLES;
         };
         const setHideRail = (next) => {
           const value = next === true;
@@ -1059,9 +1073,52 @@ window.__ModuleLoader__.load({
           intakeThenChips(card, files, true);
         };
 
+        /**
+         * Ring every composer chip the current selection covers.
+         *
+         * The chip host is `contenteditable="false"`, so the browser paints its
+         * own selection highlight around it and the chip looks untouched. This
+         * pass marks the covered chips and the stylesheet draws the ring.
+         */
+        let selectionTimer = 0;
+        const markSelection = () => {
+          const chips = document.querySelectorAll(`[${CHIP_ATTR}="${SOURCE}"]`);
+          if (chips.length === 0) return;
+          let range = null;
+          try {
+            const selection = typeof document.getSelection === 'function' ? document.getSelection() : null;
+            if (selection !== null && selection.isCollapsed !== true && selection.rangeCount > 0) {
+              range = selection.getRangeAt(0);
+            }
+          } catch {
+            range = null;
+          }
+          for (const chip of chips) {
+            let covered = false;
+            if (range !== null && typeof range.intersectsNode === 'function') {
+              try {
+                covered = range.intersectsNode(chip);
+              } catch {
+                covered = false;
+              }
+            }
+            if (covered) {
+              if (chip.getAttribute(SELECTED_ATTR) === null) chip.setAttribute(SELECTED_ATTR, '1');
+            } else if (chip.getAttribute(SELECTED_ATTR) !== null) {
+              chip.removeAttribute(SELECTED_ATTR);
+            }
+          }
+        };
+        const onSelectionChange = () => {
+          if (selectionTimer !== 0) return;
+          selectionTimer = setTimeout(() => {
+            selectionTimer = 0;
+            markSelection();
+          }, 40);
+        };
+
         /** Remember the composer the user last worked in, for page-wide drops. */
-        const onPointerDown = (event) => {
-          const target = event.target;
+        const onPointerDown = (event) => {          const target = event.target;
           if (!target || typeof target.closest !== 'function') return;
           const card = target.closest(`[${CARD_ATTR}]`);
           if (card === null) return;
@@ -1082,6 +1139,7 @@ window.__ModuleLoader__.load({
           document.addEventListener('pointerout', onPointerOut, true);
           document.addEventListener('copy', onCopy, true);
           document.addEventListener('keydown', onKeyDown, true);
+          document.addEventListener('selectionchange', onSelectionChange);
           window.addEventListener('scroll', hidePreview, true);
           window.addEventListener('resize', hidePreview);
           return () => {
@@ -1092,8 +1150,14 @@ window.__ModuleLoader__.load({
             document.removeEventListener('pointerout', onPointerOut, true);
             document.removeEventListener('copy', onCopy, true);
             document.removeEventListener('keydown', onKeyDown, true);
+            document.removeEventListener('selectionchange', onSelectionChange);
             window.removeEventListener('scroll', hidePreview, true);
             window.removeEventListener('resize', hidePreview);
+            if (selectionTimer !== 0) {
+              clearTimeout(selectionTimer);
+              selectionTimer = 0;
+            }
+            for (const chip of document.querySelectorAll(`[${SELECTED_ATTR}]`)) chip.removeAttribute(SELECTED_ATTR);
             lastCard = null;
             for (const off of unsubscribes) {
               try {
