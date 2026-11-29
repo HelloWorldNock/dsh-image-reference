@@ -50,6 +50,8 @@ window.__ModuleLoader__.load({
     const AID_ATTR = 'data-dsh-image-aid';
     /** Preview URL of the picture a chip refers to (drives the hover preview). */
     const SRC_ATTR = 'data-dsh-image-src';
+    /** Marker spelling on the transcript chip, so a copy keeps the marker. */
+    const MARKER_ATTR = 'data-dsh-image-marker';
     /** Wait this long before opening a hover preview (avoids flicker on transit). */
     const HOVER_DELAY_MS = 240;
     /** Minimum gap between two reconcile passes for one composer. */
@@ -171,6 +173,8 @@ window.__ModuleLoader__.load({
         'span',
         {
           title: raw,
+          /* Carries the prompt spelling so a copied selection can put it back. */
+          [MARKER_ATTR]: raw,
           style: {
             display: 'inline-flex',
             alignItems: 'center',
@@ -783,6 +787,34 @@ window.__ModuleLoader__.load({
           if (event.key === 'Escape') hidePreview();
         };
 
+        /**
+         * Keep the marker in copied conversation text.
+         *
+         * A rendered chip shows only its label ("图片1", or a file name), so a
+         * plain selection copy would drop the `【图片1】` spelling the prompt
+         * uses. When the selection holds transcript chips, the copy is rebuilt
+         * from a clone with every chip replaced by its marker.
+         */
+        const onCopy = (event) => {
+          const data = event.clipboardData;
+          if (!data || typeof data.setData !== 'function') return;
+          const selection = typeof document.getSelection === 'function' ? document.getSelection() : null;
+          if (!selection || selection.isCollapsed === true || selection.rangeCount === 0) return;
+          const range = selection.getRangeAt(0);
+          const anchor = range.commonAncestorContainer;
+          const host = anchor && anchor.nodeType === 1 ? anchor : anchor && anchor.parentElement;
+          if (!host || typeof host.closest !== 'function') return;
+          /* The composer owns its clipboard: Lexical already serializes chips. */
+          if (host.closest('[contenteditable="true"]') !== null) return;
+          if (typeof host.querySelector !== 'function' || host.querySelector(`[${MARKER_ATTR}]`) === null) return;
+          const fragment = range.cloneContents();
+          const chips = fragment.querySelectorAll(`[${MARKER_ATTR}]`);
+          if (chips.length === 0) return;
+          for (const chip of chips) chip.replaceWith(document.createTextNode(chip.getAttribute(MARKER_ATTR) || ''));
+          data.setData('text/plain', fragment.textContent || '');
+          event.preventDefault();
+        };
+
         /** Place one chip per pasted image at the caret, in paste order. */
         const insertChips = (card, files) => {
           const shell = shellAt(card);
@@ -910,6 +942,7 @@ window.__ModuleLoader__.load({
           document.addEventListener('pointerdown', onPointerDown, true);
           document.addEventListener('pointerover', onPointerOver, true);
           document.addEventListener('pointerout', onPointerOut, true);
+          document.addEventListener('copy', onCopy, true);
           document.addEventListener('keydown', onKeyDown, true);
           window.addEventListener('scroll', hidePreview, true);
           window.addEventListener('resize', hidePreview);
@@ -919,6 +952,7 @@ window.__ModuleLoader__.load({
             document.removeEventListener('pointerdown', onPointerDown, true);
             document.removeEventListener('pointerover', onPointerOver, true);
             document.removeEventListener('pointerout', onPointerOut, true);
+            document.removeEventListener('copy', onCopy, true);
             document.removeEventListener('keydown', onKeyDown, true);
             window.removeEventListener('scroll', hidePreview, true);
             window.removeEventListener('resize', hidePreview);
