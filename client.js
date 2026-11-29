@@ -96,7 +96,7 @@ window.__ModuleLoader__.load({
     /** Fallback label when the platform reports an empty file name. */
     const FALLBACK_LABEL = '图片';
     /** Clipboard bitmaps arrive without a usable name; those read as an ordinal. */
-    const GENERIC_NAME = /^(image|blob|clipboard|pasted|clipboard-image)([-_ .]?\d+)?\.(png|jpe?g|webp|gif|bmp)$/iu;
+    const GENERIC_NAME = /^(image|blob|clipboard|pasted|clipboard-image)([-_ .]?\d+)?\.(png|jpe?g|webp|gif|bmp|tiff?|dib)$/iu;
     /** Prompt spelling of one chip: `【图片2】` or `【图片2：name.png】`. */
     const MARKER = /【图片(?:(\d+))?(?:：([^】\n]{1,160}))?】/gu;
 
@@ -904,6 +904,54 @@ window.__ModuleLoader__.load({
          * attachment. The chip is inserted a task later so it is placed against
          * the post-intake draft revision and can bind the attachment it names.
          */
+        /**
+         * Fold one clipboard screenshot back into one picture.
+         *
+         * WeChat's screenshot tool and the Windows Snipping Tool publish the same
+         * bitmap in several formats at once (png plus bmp plus a raw device
+         * bitmap), and the browser hands each format over as its own file. They
+         * all carry a placeholder name, which is what tells them apart from a
+         * real multi-file copy: real files keep their own names.
+         */
+        const CLIPBOARD_PREFERENCE = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/x-ms-bmp', 'image/tiff'];
+        const placeholderName = (name) => {
+          if (typeof name !== 'string' || name === '') return true;
+          return GENERIC_NAME.test(name);
+        };
+        const foldScreenshotFormats = (files) => {
+          if (files.length < 2) return { chosen: files, discarded: [] };
+          if (!files.every((file) => placeholderName(file.name))) return { chosen: files, discarded: [] };
+          const rank = (file) => {
+            const at = CLIPBOARD_PREFERENCE.indexOf(file.type);
+            return at < 0 ? CLIPBOARD_PREFERENCE.length : at;
+          };
+          const sorted = [...files].sort((left, right) => rank(left) - rank(right));
+          return { chosen: [sorted[0]], discarded: sorted.slice(1) };
+        };
+
+        /** Hand back the attachments the shipped intake made for folded formats. */
+        const releaseDiscarded = (shell, discarded) => {
+          if (discarded.length === 0) return;
+          const folded = new Set(discarded);
+          let conversation;
+          try {
+            conversation = ctx.get('conversation');
+          } catch {
+            conversation = undefined;
+          }
+          for (const image of draftImages(shell)) {
+            if (!folded.has(image.file)) continue;
+            try {
+              shell.actions.removeAttachment(image.id);
+              if (conversation && typeof conversation.releaseDraftAttachment === 'function') {
+                conversation.releaseDraftAttachment(image.id);
+              }
+            } catch {
+              /* the draft already dropped it */
+            }
+          }
+        };
+
         const intakeThenChips = (card, files, retry) => {
           setTimeout(() => {
             try {
@@ -913,7 +961,9 @@ window.__ModuleLoader__.load({
                 intakeThenChips(card, files, false);
                 return;
               }
-              insertChips(card, files);
+              const { chosen, discarded } = foldScreenshotFormats(files);
+              releaseDiscarded(shell, discarded);
+              insertChips(card, chosen);
             } catch {
               /* the composer or the session went away before the insert */
             }
