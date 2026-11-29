@@ -52,6 +52,10 @@ window.__ModuleLoader__.load({
     const SRC_ATTR = 'data-dsh-image-src';
     /** Set while the current selection covers this chip (drives the ring). */
     const SELECTED_ATTR = 'data-dsh-image-selected';
+    /** Window slot a reload uses to dispose the previous plugin instance. */
+    const INSTANCE_KEY = '__dshImageReferenceDispose';
+    /** Marks one clipboard event as already handled, so a second listener never doubles it. */
+    const EVENT_GUARD = '__dshImageReferenceHandled';
     /** Marker spelling on the transcript chip, so a copy keeps the marker. */
     const MARKER_ATTR = 'data-dsh-image-marker';
     /** Wait this long before opening a hover preview (avoids flicker on transit). */
@@ -143,12 +147,23 @@ window.__ModuleLoader__.load({
       return index > 0 ? `${FALLBACK_LABEL}${index}` : FALLBACK_LABEL;
     };
 
-    /** Image files carried by one clipboard or drop payload, in arrival order. */
+    /**
+     * Image files carried by one clipboard or drop payload, in arrival order.
+     *
+     * One clipboard can list the same bitmap more than once (an app may publish
+     * several formats, and each arrives as its own file item). Identical files
+     * are folded so one paste cannot turn into several chips.
+     */
     const imageFiles = (data) => {
       if (!data) return [];
       const files = [];
+      const seen = new Set();
       const take = (file) => {
-        if (file && typeof file.type === 'string' && file.type.indexOf('image/') === 0) files.push(file);
+        if (!file || typeof file.type !== 'string' || file.type.indexOf('image/') !== 0) return;
+        const key = `${file.name}|${file.size}|${file.type}|${file.lastModified ?? ''}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        files.push(file);
       };
       const { items } = data;
       if (items) {
@@ -290,6 +305,17 @@ window.__ModuleLoader__.load({
     return {
       inject: ['conversation', 'inputTriggers', 'slots', 'uiConversation'],
       apply(ctx, config) {
+        /* A hot reload can leave the previous instance's listeners behind; drop
+           them first, or one paste would run through several of them at once. */
+        const previous = globalThis[INSTANCE_KEY];
+        if (typeof previous === 'function') {
+          try {
+            previous();
+          } catch {
+            /* the previous instance is already gone */
+          }
+        }
+        const instanceDisposers = [];
         /* The composition default; a stored switch choice always wins. */
         const configured = !(config && config.hideAttachmentRail === false);
         const stored = readPref();
@@ -1038,7 +1064,25 @@ window.__ModuleLoader__.load({
           return cards.length === 1 ? cards[0] : null;
         };
 
+        /**
+         * Claim one clipboard event for this instance.
+         *
+         * A stale listener from an earlier load must not add a second chip for
+         * the same paste, so the first instance to see the event owns it.
+         */
+        const claimEvent = (event) => {
+          if (event === null || typeof event !== 'object') return true;
+          if (event[EVENT_GUARD] === true) return false;
+          try {
+            event[EVENT_GUARD] = true;
+          } catch {
+            /* a frozen event behaves as claimed */
+          }
+          return true;
+        };
+
         const onPaste = (event) => {
+          if (!claimEvent(event)) return;
           const target = event.target;
           if (!target || typeof target.closest !== 'function') return;
           const card = target.closest(`[${CARD_ATTR}]`);
@@ -1064,6 +1108,7 @@ window.__ModuleLoader__.load({
          * still lands on the composer that most recently had focus.
          */
         const onDrop = (event) => {
+          if (!claimEvent(event)) return;
           const files = imageFiles(event.dataTransfer);
           if (files.length === 0) return;
           const card = cardFor(event.target);
@@ -1131,7 +1176,7 @@ window.__ModuleLoader__.load({
           }
         };
 
-        ctx.effect(() => {
+        const offHooks = ctx.effect(() => {
           document.addEventListener('paste', onPaste, true);
           document.addEventListener('drop', onDrop, true);
           document.addEventListener('pointerdown', onPointerDown, true);
@@ -1173,9 +1218,10 @@ window.__ModuleLoader__.load({
             if (node !== undefined && node.box.isConnected) node.box.remove();
           };
         }, 'image-reference: composer hooks');
+        if (typeof offHooks === 'function') instanceDisposers.push(offHooks);
 
         /* Drops the shipped picture cards beside the composer. */
-        ctx.effect(() => {
+        const offStyles = ctx.effect(() => {
           const style = document.createElement('style');
           style.setAttribute('data-plugin', 'dsh-image-reference');
           railStyle = style;
@@ -1186,6 +1232,20 @@ window.__ModuleLoader__.load({
             style.remove();
           };
         }, 'image-reference: styles');
+        if (typeof offStyles === 'function') instanceDisposers.push(offStyles);
+
+        /* Let the next load of this module tear this instance down first. */
+        const disposeInstance = () => {
+          for (const off of instanceDisposers.splice(0)) {
+            try {
+              off();
+            } catch {
+              /* the fiber is already disposed */
+            }
+          }
+          if (globalThis[INSTANCE_KEY] === disposeInstance) delete globalThis[INSTANCE_KEY];
+        };
+        globalThis[INSTANCE_KEY] = disposeInstance;
 
         /**
          * One row in Settings: the switch that owns the attachment strip.
