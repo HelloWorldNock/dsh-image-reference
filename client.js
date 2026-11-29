@@ -52,10 +52,8 @@ window.__ModuleLoader__.load({
     const SRC_ATTR = 'data-dsh-image-src';
     /** Wait this long before opening a hover preview (avoids flicker on transit). */
     const HOVER_DELAY_MS = 240;
-    /** Consecutive reconciles that must miss a chipped picture before it is dropped. */
-    const PRUNE_MISSES = 2;
-    /** Second reconcile pass after a draft change, once the snapshot has settled. */
-    const REVISIT_MS = 320;
+    /** Minimum gap between two reconcile passes for one composer. */
+    const COOL_DOWN_MS = 240;
     /** Rail-side styles: drop the shipped picture cards. */
     const STYLES =
       '[class*="_imageItem"]{display:none !important}' +
@@ -304,10 +302,10 @@ window.__ModuleLoader__.load({
         /**
          * Picture ids this plugin chipped.
          *
-         * `seen` records that the chip actually showed up in a draft snapshot;
-         * a picture can only be dropped once it has been seen, so the frame
-         * between the insert call and the chip mount can never drop it.
-         * `misses` counts consecutive reconciles that no longer found it.
+         * `seen` records that the chip really existed — it appeared in a draft
+         * snapshot, or a mounted chip carried its id. A picture is only dropped
+         * once it has been seen, so the frame between the insert call and the
+         * chip mount can never drop it.
          */
         const chipped = new Map();
         /** Attachment id -> ordinal to spell in the prompt (surviving pictures). */
@@ -514,6 +512,10 @@ window.__ModuleLoader__.load({
             const { aid } = readRef(references[index].ref);
             if (typeof aid !== 'string' || aid === '') continue;
             if (node.getAttribute(AID_ATTR) !== aid) node.setAttribute(AID_ATTR, aid);
+            /* A mounted chip proves the insert landed, so a later absence is a
+               deletion even if no snapshot ever showed this chip. */
+            const tracked = chipped.get(aid);
+            if (tracked !== undefined) tracked.seen = true;
             const image = byId.get(aid);
             const reported = image && typeof image.previewUrl === 'string' ? image.previewUrl : '';
             const src = reported !== '' ? reported : srcByAid.get(aid) || '';
@@ -551,7 +553,6 @@ window.__ModuleLoader__.load({
             const entry = chipped.get(id);
             if (alive.has(id)) {
               entry.seen = true;
-              entry.misses = 0;
               continue;
             }
             /* The attachment itself is gone: sent, cleared, or already pruned. */
@@ -559,11 +560,12 @@ window.__ModuleLoader__.load({
               chipped.delete(id);
               continue;
             }
-            entry.misses += 1;
-            if (!entry.seen || entry.misses < PRUNE_MISSES) continue;
+            /* Absence only means "deleted" once the chip has actually been seen:
+               the frame between insertReference and the chip mount must not count. */
+            if (!entry.seen) continue;
             /* The shell refuses removals while a send is being admitted; keeping
-               the record means the next settled pass retries instead of leaking
-               a picture into the submission. */
+               the record means the next pass retries instead of leaking a
+               picture into the submission. */
             let dropped = false;
             try {
               /* InputActions.removeAttachment returns void (the boolean lives on
@@ -593,6 +595,7 @@ window.__ModuleLoader__.load({
         const runReconcile = (card) => {
           const shell = shellAt(card);
           if (!shell || !shell.actions) return;
+          ensureSubscribed(card, shell);
           try {
             syncChips(card, shell);
             reconcile(shell);
@@ -602,23 +605,27 @@ window.__ModuleLoader__.load({
           }
         };
 
-        const schedules = new WeakMap();
-        const scheduleReconcile = (card) => {
-          const pending = schedules.get(card);
-          if (pending !== undefined) {
-            clearTimeout(pending.lead);
-            clearTimeout(pending.trail);
-          }
-          const lead = setTimeout(() => {
-            if (!card.isConnected) return;
+        /**
+         * Queue one reconcile pass for a card.
+         *
+         * Passes are throttled, never debounced. The shipped rail keeps mutating
+         * while an upload reports progress, and a debounce keyed on those
+         * mutations would postpone the pass forever — which is exactly how a
+         * deleted chip could leave its picture in the draft.
+         */
+        const queuedPass = new WeakSet();
+        const lastPass = new WeakMap();
+        const scheduleReconcile = (card, immediate = false) => {
+          if (queuedPass.has(card)) return;
+          queuedPass.add(card);
+          const since = Date.now() - (lastPass.get(card) ?? 0);
+          const wait = immediate || since >= COOL_DOWN_MS ? 0 : COOL_DOWN_MS - since;
+          setTimeout(() => {
+            queuedPass.delete(card);
+            if (card.isConnected === false) return;
+            lastPass.set(card, Date.now());
             runReconcile(card);
-          }, 0);
-          const trail = setTimeout(() => {
-            schedules.delete(card);
-            if (!card.isConnected) return;
-            runReconcile(card);
-          }, REVISIT_MS);
-          schedules.set(card, { lead, trail });
+          }, wait);
         };
 
         const observed = new WeakSet();
@@ -627,6 +634,33 @@ window.__ModuleLoader__.load({
           observed.add(card);
           const observer = new MutationObserver(() => scheduleReconcile(card));
           observer.observe(card, { childList: true, subtree: true, characterData: true });
+        };
+
+        /**
+         * Follow the draft store of the composer that owns a card.
+         *
+         * The store publishes on every draft change, so a chip deletion reaches
+         * us even when the DOM observer misses it (a replaced card, a rail that
+         * mutates on its own, or a chip removed without a layout change).
+         */
+        const unsubscribes = new Set();
+        const subscribed = new WeakSet();
+        const ensureSubscribed = (card, shell) => {
+          const store = shell && shell.state;
+          if (!store || typeof store.subscribe !== 'function' || subscribed.has(card)) return;
+          subscribed.add(card);
+          let last = 0;
+          try {
+            const off = store.subscribe(() => {
+              const now = Date.now();
+              if (now - last < COOL_DOWN_MS) return;
+              last = now;
+              scheduleReconcile(card);
+            });
+            if (typeof off === 'function') unsubscribes.add(off);
+          } catch {
+            /* the store shape changed: the DOM observer still covers us */
+          }
         };
 
         /** Floating picture preview shared by every chip; built on first hover. */
@@ -724,6 +758,13 @@ window.__ModuleLoader__.load({
           if (!target || typeof target.closest !== 'function') return;
           const chip = target.closest(`[${CHIP_ATTR}="${SOURCE}"]`);
           if (chip === null) return;
+          /* A chip the mouse reaches is proof the card holds chips: watch it,
+             which also covers a draft restored from storage after a reload. */
+          const host = chip.closest(`[${CARD_ATTR}]`);
+          if (host !== null) {
+            ensureObserved(host);
+            scheduleReconcile(host);
+          }
           if (previewTimer !== 0) clearTimeout(previewTimer);
           previewTimer = setTimeout(() => {
             previewTimer = 0;
@@ -769,7 +810,7 @@ window.__ModuleLoader__.load({
             );
             if (placed === false) return;
             if (aid !== '') {
-              chipped.set(aid, { seen: false, misses: 0 });
+              chipped.set(aid, { seen: false });
               const src = draft && typeof draft.previewUrl === 'string' ? draft.previewUrl : '';
               inserted.push({ aid, src });
               if (src !== '') srcByAid.set(aid, src);
@@ -778,7 +819,8 @@ window.__ModuleLoader__.load({
             }
           });
           ensureObserved(card);
-          scheduleReconcile(card);
+          /* One immediate pass proves the chip mounted, so a later absence is a deletion. */
+          scheduleReconcile(card, true);
         };
 
         /**
@@ -852,7 +894,14 @@ window.__ModuleLoader__.load({
           const target = event.target;
           if (!target || typeof target.closest !== 'function') return;
           const card = target.closest(`[${CARD_ATTR}]`);
-          if (card !== null) lastCard = card;
+          if (card === null) return;
+          lastCard = card;
+          /* Clicking into a composer that already shows our chips (restored
+             draft, session switched back) arms the same watch as a paste. */
+          if (card.querySelector(`[${CHIP_ATTR}="${SOURCE}"]`) !== null) {
+            ensureObserved(card);
+            scheduleReconcile(card);
+          }
         };
 
         ctx.effect(() => {
@@ -874,6 +923,14 @@ window.__ModuleLoader__.load({
             window.removeEventListener('scroll', hidePreview, true);
             window.removeEventListener('resize', hidePreview);
             lastCard = null;
+            for (const off of unsubscribes) {
+              try {
+                off();
+              } catch {
+                /* the draft store is already gone */
+              }
+            }
+            unsubscribes.clear();
             hidePreview();
             const node = preview;
             preview = undefined;
