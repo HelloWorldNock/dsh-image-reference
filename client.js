@@ -151,8 +151,10 @@ window.__ModuleLoader__.load({
      * Image files carried by one clipboard or drop payload, in arrival order.
      *
      * One clipboard can list the same bitmap more than once (an app may publish
-     * several formats, and each arrives as its own file item). Identical files
-     * are folded so one paste cannot turn into several chips.
+     * several formats, and each arrives as its own file item). Files that share
+     * a name, a size and a type are the same picture and are folded here; the
+     * same picture in *different* formats is folded once the payload is known to
+     * come from one source (see foldScreenshotFormats).
      */
     const imageFiles = (data) => {
       if (!data) return [];
@@ -160,7 +162,7 @@ window.__ModuleLoader__.load({
       const seen = new Set();
       const take = (file) => {
         if (!file || typeof file.type !== 'string' || file.type.indexOf('image/') !== 0) return;
-        const key = `${file.name}|${file.size}|${file.type}|${file.lastModified ?? ''}`;
+        const key = `${file.name}|${file.size}|${file.type}`;
         if (seen.has(key)) return;
         seen.add(key);
         files.push(file);
@@ -907,11 +909,14 @@ window.__ModuleLoader__.load({
         /**
          * Fold one clipboard screenshot back into one picture.
          *
-         * WeChat's screenshot tool and the Windows Snipping Tool publish the same
-         * bitmap in several formats at once (png plus bmp plus a raw device
-         * bitmap), and the browser hands each format over as its own file. They
-         * all carry a placeholder name, which is what tells them apart from a
-         * real multi-file copy: real files keep their own names.
+         * Screenshot tools (WeChat, the Windows Snipping Tool) publish the same
+         * bitmap in several formats at once — png plus bmp plus a raw device
+         * bitmap — and the browser hands each format over as its own file. Two
+         * things identify that: every item carries a placeholder name, or every
+         * item carries the *same* name (a real capture such as
+         * `ScreenShot_2026-11-29_223608_231.png` repeated per format). One
+         * clipboard cannot hold several distinct files under one name, so the
+         * best format wins and the rest go back.
          */
         const CLIPBOARD_PREFERENCE = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/x-ms-bmp', 'image/tiff'];
         const placeholderName = (name) => {
@@ -920,7 +925,10 @@ window.__ModuleLoader__.load({
         };
         const foldScreenshotFormats = (files) => {
           if (files.length < 2) return { chosen: files, discarded: [] };
-          if (!files.every((file) => placeholderName(file.name))) return { chosen: files, discarded: [] };
+          const firstName = files[0].name;
+          const oneName = files.every((file) => file.name === firstName);
+          const placeholders = files.every((file) => placeholderName(file.name));
+          if (!oneName && !placeholders) return { chosen: files, discarded: [] };
           const rank = (file) => {
             const at = CLIPBOARD_PREFERENCE.indexOf(file.type);
             return at < 0 ? CLIPBOARD_PREFERENCE.length : at;
