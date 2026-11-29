@@ -841,6 +841,8 @@ window.__ModuleLoader__.load({
               span,
             );
             if (placed === false) return;
+            /* Remember the bytes: a later paste of this marker restores the picture. */
+            rememberImage(markerOf(ref), file);
             if (aid !== '') {
               chipped.set(aid, { seen: false });
               const src = draft && typeof draft.previewUrl === 'string' ? draft.previewUrl : '';
@@ -878,6 +880,134 @@ window.__ModuleLoader__.load({
           }, retry ? 0 : 80);
         };
 
+        /**
+         * Images this page pasted, keyed by the marker they produced.
+         *
+         * A copied marker is only text, so pasting it back can restore the chip
+         * but not the bytes. Remembering the picture the same page pasted under
+         * that marker closes the round trip for copy → paste inside one session.
+         */
+        const remembered = new Map();
+        const rememberImage = (marker, file) => {
+          if (typeof marker !== 'string' || marker === '' || !file) return;
+          remembered.set(marker, file);
+          if (remembered.size > 32) remembered.delete(remembered.keys().next().value);
+        };
+
+        /** Split pasted text into plain runs and marker runs. */
+        const splitMarkers = (text) => {
+          const parts = [];
+          const scanner = new RegExp(MARKER.source, 'gu');
+          let cursor = 0;
+          let found;
+          while ((found = scanner.exec(text)) !== null) {
+            if (found.index > cursor) parts.push({ kind: 'text', value: text.slice(cursor, found.index) });
+            parts.push({
+              kind: 'marker',
+              raw: found[0],
+              index: found[1] === undefined ? 0 : Number(found[1]),
+              label: found[2] === undefined ? '' : found[2],
+            });
+            cursor = found.index + found[0].length;
+          }
+          if (cursor < text.length) parts.push({ kind: 'text', value: text.slice(cursor) });
+          return parts;
+        };
+
+        /** Session the composer card belongs to (needed to create draft images). */
+        const sessionIdAt = (card) => {
+          const host = card.closest(`[${SESSION_ATTR}]`);
+          const id = host === null || host === undefined ? undefined : host.getAttribute(SESSION_ATTR);
+          if (id) return id;
+          try {
+            const uiSession = ctx.get('uiSession');
+            const snapshot = uiSession && uiSession.current ? uiSession.current.getSnapshot() : undefined;
+            if (snapshot && typeof snapshot.sessionId === 'string') return snapshot.sessionId;
+          } catch {
+            /* no uiSession on this surface */
+          }
+          return undefined;
+        };
+
+        /**
+         * Paste text that carries markers back as chips, picture included.
+         *
+         * The default paste would leave `【图片1】` as literal brackets. This path
+         * takes the paste over: each marker becomes a chip again, and its picture
+         * is restored — from the clipboard when the copy carried image data,
+         * otherwise from the picture this page pasted under the same marker.
+         */
+        const pasteMarkers = (card, text, files, event) => {
+          const shell = shellAt(card);
+          if (!shell || !shell.actions || typeof shell.actions.insertText !== 'function') return false;
+          const parts = splitMarkers(text);
+          if (parts.length === 0) return false;
+          let conversation;
+          try {
+            conversation = ctx.get('conversation');
+          } catch {
+            conversation = undefined;
+          }
+          const sessionId = sessionIdAt(card);
+          event.preventDefault();
+          event.stopPropagation();
+          let fileIndex = 0;
+          let afterMarker = false;
+          for (const part of parts) {
+            if (part.kind === 'text') {
+              let value = part.value;
+              /* insertReference already appends its separating space. */
+              if (afterMarker && value.startsWith(' ')) value = value.slice(1);
+              if (value !== '') {
+                const span = shell.actions.captureInsertion();
+                if (shell.actions.insertText(value, span) === false) return true;
+              }
+              afterMarker = false;
+              continue;
+            }
+            const file = files[fileIndex] || remembered.get(part.raw);
+            let draft;
+            if (file && conversation && typeof conversation.createDrafts === 'function' && typeof sessionId === 'string') {
+              try {
+                const drafts = conversation.createDrafts(sessionId, [file]);
+                if (drafts.length > 0 && shell.actions.addAttachments([drafts[0].id]) !== false) {
+                  draft = drafts[0];
+                  fileIndex += 1;
+                }
+              } catch {
+                /* the picture stays out of the draft; the chip still lands */
+              }
+            }
+            const payload = {
+              name: draft && draft.file ? draft.file.name : part.label,
+              type: draft && draft.file ? draft.file.type : '',
+            };
+            if (part.index > 0) payload.index = part.index;
+            if (draft) payload.aid = draft.id;
+            const ref = JSON.stringify(payload);
+            const marker = markerOf(ref);
+            const span = shell.actions.captureInsertion();
+            const placed = shell.insertReference(
+              { source: SOURCE, ref, label: labelOf(ref), appearance: 'file', clipboardText: marker },
+              span,
+            );
+            if (placed === false) continue;
+            if (draft) {
+              chipped.set(draft.id, { seen: false });
+              const src = typeof draft.previewUrl === 'string' ? draft.previewUrl : '';
+              inserted.push({ aid: draft.id, src });
+              if (src !== '') srcByAid.set(draft.id, src);
+              rememberImage(marker, file);
+            } else {
+              inserted.push({ aid: '', src: '' });
+            }
+            afterMarker = true;
+          }
+          ensureObserved(card);
+          scheduleReconcile(card, true);
+          return true;
+        };
+
         /** The composer that owns this intake: nearest ancestor, else the focused one. */
         const cardFor = (target) => {
           if (target && typeof target.closest === 'function') {
@@ -899,7 +1029,15 @@ window.__ModuleLoader__.load({
           if (!target || typeof target.closest !== 'function') return;
           const card = target.closest(`[${CARD_ATTR}]`);
           if (card === null) return;
-          const files = imageFiles(event.clipboardData);
+          const data = event.clipboardData;
+          const files = imageFiles(data);
+          const text = data && typeof data.getData === 'function' ? data.getData('text/plain') || '' : '';
+          /* Copied markers come back as chips (and their pictures, when known). */
+          if (text !== '' && new RegExp(MARKER.source, 'u').test(text)) {
+            lastCard = card;
+            ensureObserved(card);
+            if (pasteMarkers(card, text, files, event)) return;
+          }
           if (files.length === 0) return;
           ensureObserved(card);
           lastCard = card;
