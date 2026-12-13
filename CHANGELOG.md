@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.4
+
+- 适配 DSH 0.3.0-rc.1：`engines.dsh` 改为 `^0.3.0-rc.1`。
+- 修复「取当前 Session id」的兜底：`UiSession` 不再公开 `current`，改为读 `uiSession.adapter.current`，并从 `StandardSourceBinding` 的 `props.sessionId`（回退 `key`）取 id；原写法在 0.3.0-rc.1 下恒为 undefined，导致输入框没有 `data-conversation-session` 时找不到 composer。
+
 ## 1.9.3
 
 - 截图工具的图片带真实文件名时也能折叠：同一次粘贴里所有图片文件**同名**（如 ScreenShot_2026-11-29_223608_231.png 按 png/bmp/tiff 各来一份）即视为同一张图，按格式优先级保留一张，其余草稿附件释放。1.9.2 只处理了占位名（image.png）的情况，因此带名字的截图仍会出多张。

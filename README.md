@@ -73,7 +73,7 @@ plugin_manager action=install_bundle target="<本仓库目录的绝对路径>"
 - 图片块的顺序由官方按草稿附件顺序提交，所以删图后重编号是为了让「发出的图片」与标记始终一致。
 - 横条收起后，移除图片只能通过删芯片完成（删芯片会撤回附件）。
 - 偏好是浏览器本地存储，不做跨设备同步。
-- 依赖的 DOM 属性与 CSS 类名后缀取自 DSH `0.2.1-rc.5`；宿主升级后若改名，需要同步调整（`client.js` 顶部的常量已集中声明）。
+- 依赖的宿主细节按 DSH `0.3.0-rc.1` 核对：`[data-composer-card]`、`[data-conversation-session]`、`[data-composer-chip="<source>"]` 仍由官方输入框/芯片节点写出；CSS Modules 类名格式为 `<hash>_<local>`（如 `yTDIAG_imageItem`），`[class*="_imageItem"]` 这类后缀匹配仍然命中。宿主升级后若改名，需要同步调整（`client.js` 顶部的常量已集中声明）。
 
 ## License
 

@@ -1,10 +1,10 @@
 {
   "name": "@local/dsh-image-reference",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "private": true,
   "type": "module",
   "engines": {
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+    "dsh": "^0.3.0-rc.1"
   },
   "description": "Pasted or dropped pictures stay in the composer text as inline reference chips and are sent as 【图片N】 markers, so the model can tell which picture a sentence points at.",
   "exports": {

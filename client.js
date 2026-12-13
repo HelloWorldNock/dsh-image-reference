@@ -434,6 +434,22 @@ window.__ModuleLoader__.load({
         });
 
         /**
+         * Session id carried by the current Session standard binding.
+         *
+         * 0.3.0-rc.1 publishes the current binding through `uiSession.adapter`
+         * (the class field `uiSession.current` is private) and its snapshot is a
+         * `StandardSourceBinding`: the Session id lives in `props.sessionId`,
+         * with `key` as the scope identity and no top-level `sessionId` field.
+         */
+        const sessionIdOfBinding = (binding) => {
+          if (!binding || typeof binding !== 'object') return undefined;
+          const props = binding.props;
+          if (props && typeof props.sessionId === 'string') return props.sessionId;
+          if (typeof binding.key === 'string' && binding.key !== '') return binding.key;
+          return undefined;
+        };
+
+        /**
          * Resolve the input shell whose composer contains this card.
          *
          * The card always lives under the conversation root that owns the
@@ -461,8 +477,10 @@ window.__ModuleLoader__.load({
           let current;
           try {
             const uiSession = ctx.get('uiSession');
-            const snapshot = uiSession && uiSession.current ? uiSession.current.getSnapshot() : undefined;
-            current = snapshot && typeof snapshot.sessionId === 'string' ? snapshot.sessionId : undefined;
+            const binding = uiSession && uiSession.adapter && uiSession.adapter.current
+              ? uiSession.adapter.current.getSnapshot()
+              : undefined;
+            current = sessionIdOfBinding(binding);
           } catch {
             return undefined;
           }
@@ -1019,8 +1037,11 @@ window.__ModuleLoader__.load({
           if (id) return id;
           try {
             const uiSession = ctx.get('uiSession');
-            const snapshot = uiSession && uiSession.current ? uiSession.current.getSnapshot() : undefined;
-            if (snapshot && typeof snapshot.sessionId === 'string') return snapshot.sessionId;
+            const binding = uiSession && uiSession.adapter && uiSession.adapter.current
+              ? uiSession.adapter.current.getSnapshot()
+              : undefined;
+            const current = sessionIdOfBinding(binding);
+            if (current !== undefined) return current;
           } catch {
             /* no uiSession on this surface */
           }
