@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.5
+
+- 适配 DSH 0.3.0-rc.5：`engines.dsh` 改为 `^0.3.0-rc.5`；按已安装 rc.5 源码复核客户端契约（模块加载、槽位、`userText` 规则、`ReferenceCodec`、input shell、`uiSession`、DOM 属性与 CSS 类名）。
+- 修复恢复 `【图片N】` 标记时的图片上传退化：rc.5 的 `conversation.createDrafts(sessionId, files, uploadImages)` 第三参必填，插件此前只传两参，普通会话的图片会退化为内联 base64、跳过 Host 上传。现在按官方输入路径同样读取 `sessions.binding(id).session.getSnapshot().subagent === null` 传入，subagent continuation 仍走内联。
+- 新增 `test.mjs`（`node test.mjs` / `npm test`）：以假浏览器/Cordis 服务加载真实 `client.js`，覆盖模块与槽位注册、提示标记规则匹配、序列化往返、粘贴标记恢复（含上传标志）与卸载清理。
+
 ## 1.9.4
 
 - 适配 DSH 0.3.0-rc.1：`engines.dsh` 改为 `^0.3.0-rc.1`。

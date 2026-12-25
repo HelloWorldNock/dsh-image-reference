@@ -63,6 +63,7 @@ plugin_manager action=install_bundle target="<本仓库目录的绝对路径>"
 | 插入芯片 | `conversation.input.shell(sessionId).insertReference(ref, span)` | `SessionInputShell.insertReference` |
 | 序列化 | 注册 `inputTriggers` source，`codec.serialize` 返回 `【图片N】` | `sinkSerialized` 逐个 occurrence 调 `serializeReference` |
 | 回渲染 | `uiConversation.userText.register(rule)` + `conversation.user.text.node` 槽 | 文本 token 规则契约 |
+| 粘回输入框 | 按标记拆段写回文本/芯片；图片优先取剪贴板文件，否则用本页记住的同标记图片重建草稿 | `conversation.createDrafts(sessionId, files, uploadImages)`、`conversation.resolveDraftAttachments`、`shell.actions.addAttachments` |
 | 对账 | `shell.snapshot.occurrences` 为权威来源 + `MutationObserver` | `compose()` 的 `occurrences` 字段 |
 | 悬停 | 自建 `position:fixed` 预览层，读草稿附件的 `previewUrl` | `conversation.resolveDraftAttachments` |
 | 横条 | 注入 CSS，按类名稳定后缀 `[class*="_imageItem"]` 匹配 | attachment 包的 rail DOM |
@@ -73,7 +74,18 @@ plugin_manager action=install_bundle target="<本仓库目录的绝对路径>"
 - 图片块的顺序由官方按草稿附件顺序提交，所以删图后重编号是为了让「发出的图片」与标记始终一致。
 - 横条收起后，移除图片只能通过删芯片完成（删芯片会撤回附件）。
 - 偏好是浏览器本地存储，不做跨设备同步。
-- 依赖的宿主细节按 DSH `0.3.0-rc.1` 核对：`[data-composer-card]`、`[data-conversation-session]`、`[data-composer-chip="<source>"]` 仍由官方输入框/芯片节点写出；CSS Modules 类名格式为 `<hash>_<local>`（如 `yTDIAG_imageItem`），`[class*="_imageItem"]` 这类后缀匹配仍然命中。宿主升级后若改名，需要同步调整（`client.js` 顶部的常量已集中声明）。
+- 依赖的宿主细节按已安装的 DSH `0.3.0-rc.5` 源码核对（相关 `@deepseek-ai/*` 包与运行时 `getVersion` 均为 `0.3.0-rc.5`）：`[data-composer-card]`、`[data-conversation-session]`、`[data-composer-chip="<source>"]` 仍由官方输入框/芯片节点写出；attachment 横条的 CSS Modules 类名映射仍为 `<hash>_imageItem` / `<hash>_item` / `<hash>_rail`（如 `yTDIAG_imageItem`），`[class*="_imageItem"]` 这类后缀匹配仍然命中；`conversation.createDrafts` 的第三参 `uploadImages` 在 rc.5 为必填，普通会话传 `true`、subagent continuation 传 `false`。宿主升级后若改名或改签名，需要同步调整（`client.js` 顶部的常量与调用点已集中声明）。
+- 验证范围：已做 rc.5 源码逐项核对，并在假浏览器/模块 harness 中加载真实 `client.js` 跑回归（见「测试」）；运行中的 profile 插件清单显示 `include:dsh-image-reference` 为 active（`fiberPhase: active`），本次审计的实时检查也记录到两个客户端槽位占用为 active。**未做真实浏览器里的完整 UI 交互验证**（粘贴/拖入/悬停预览/设置开关/发送等）：本机 Computer Use 授权不可用，无法驱动真实窗口；这些路径的运行时行为以源码核对与无 DOM 测试为准。
+
+## 测试
+
+```
+node --check client.js
+node --check index.js
+node test.mjs
+```
+
+`test.mjs` 用假的 `window.__ModuleLoader__`、Cordis 服务与最小 DOM 加载真实 `client.js`，覆盖模块 factory/导出、`image-reference` source 与标记 codec、user-text 规则匹配、两个槽位与样式注册、粘贴标记往返（含 rc.5 的 `uploadImages` 参数）以及卸载清理；不启动 React DOM，也不驱动真实浏览器。`npm test` 等价于 `node test.mjs`。
 
 ## License
 

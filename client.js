@@ -305,7 +305,7 @@ window.__ModuleLoader__.load({
     };
 
     return {
-      inject: ['conversation', 'inputTriggers', 'slots', 'uiConversation'],
+      inject: ['conversation', 'inputTriggers', 'slots', 'uiConversation', 'sessions'],
       apply(ctx, config) {
         /* A hot reload can leave the previous instance's listeners behind; drop
            them first, or one paste would run through several of them at once. */
@@ -1049,6 +1049,30 @@ window.__ModuleLoader__.load({
         };
 
         /**
+         * Whether the target Session stages image uploads.
+         *
+         * rc.5's `conversation.createDrafts(sessionId, files, uploadImages)`
+         * makes this a required third argument: an ordinary Session uploads
+         * its image drafts, a subagent continuation sends them inline. Use
+         * the same Session snapshot the shipped composer's intake reads.
+         */
+        const stagesImageUploads = (sessionId) => {
+          try {
+            const sessions = ctx.get('sessions');
+            const binding = sessions && typeof sessions.binding === 'function'
+              ? sessions.binding(sessionId)
+              : undefined;
+            const snapshot = binding && binding.session && typeof binding.session.getSnapshot === 'function'
+              ? binding.session.getSnapshot()
+              : undefined;
+            return snapshot !== undefined && snapshot.subagent === null;
+          } catch {
+            /* Unknown: fall back to inline images, which every Session accepts. */
+            return false;
+          }
+        };
+
+        /**
          * Paste text that carries markers back as chips, picture included.
          *
          * The default paste would leave `【图片1】` as literal brackets. This path
@@ -1088,7 +1112,7 @@ window.__ModuleLoader__.load({
             let draft;
             if (file && conversation && typeof conversation.createDrafts === 'function' && typeof sessionId === 'string') {
               try {
-                const drafts = conversation.createDrafts(sessionId, [file]);
+                const drafts = conversation.createDrafts(sessionId, [file], stagesImageUploads(sessionId));
                 if (drafts.length > 0 && shell.actions.addAttachments([drafts[0].id]) !== false) {
                   draft = drafts[0];
                   fileIndex += 1;
