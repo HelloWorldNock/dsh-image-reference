@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.6
+
+- 适配 DSH 0.4.0-rc.1：`engines.dsh` 改为 `^0.4.0-rc.1`。按已安装 0.4.0-rc.1 的源码、构建产物与运行态检查逐项复核本插件用到的客户端契约（模块加载、`conversation.user.text.node` / `settings.section` 槽位、`userText` 规则、`inputTriggers` 源、`conversation.input` / `createDrafts`、`uiSession`、DOM 属性与 CSS Modules 类名），未发现需要改代码的破坏；本次只更新兼容声明、版本与文档。
+
 ## 1.9.5
 
 - 适配 DSH 0.3.0-rc.5：`engines.dsh` 改为 `^0.3.0-rc.5`；按已安装 rc.5 源码复核客户端契约（模块加载、槽位、`userText` 规则、`ReferenceCodec`、input shell、`uiSession`、DOM 属性与 CSS 类名）。
