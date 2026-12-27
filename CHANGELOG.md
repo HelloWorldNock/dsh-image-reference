@@ -3,6 +3,7 @@
 ## 1.9.6
 
 - 适配 DSH 0.4.0-rc.1：`engines.dsh` 改为 `^0.4.0-rc.1`。按已安装 0.4.0-rc.1 的源码、构建产物与运行态检查逐项复核本插件用到的客户端契约（模块加载、`conversation.user.text.node` / `settings.section` 槽位、`userText` 规则、`inputTriggers` 源、`conversation.input` / `createDrafts`、`uiSession`、DOM 属性与 CSS Modules 类名），未发现需要改代码的破坏；本次只更新兼容声明、版本与文档。
+- 实机验证（2026-12-27，本机运行中的 DSH Desktop 0.4.0-rc.1）：热重载后 `plugin_manager` 返回 `application:"applied"`、`warnings:[]`，`include:dsh-image-reference` 为 `enabled:true, fiberPhase:"active"`；`cordis_inspect` 记录到 `conversation.user.text.node` 的 `image`（priority 100）与 `settings.section` 的 `dsh-image-reference`（order 60）两个客户端槽位占用均为 `active:true`。未做真实浏览器 UI 交互与真实 React 渲染验证。
 
 ## 1.9.5
 
